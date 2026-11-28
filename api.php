@@ -334,6 +334,39 @@ try {
             $db->getPdo()->exec("DROP TABLE {$quotedTable}");
             jsonResponse(['ok' => true, 'message' => "Table '{$table}' dropped."]);
 
+        case 'drop_empty_tables':
+            $database = trim((string)($input['db'] ?? ''));
+            if ($database === '') {
+                jsonResponse(['ok' => false, 'error' => 'Database name is required.'], 400);
+            }
+            $pdo = $db->getPdo();
+            $tables = $db->getTables($database);
+            $dropped = [];
+            $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
+            try {
+                foreach ($tables as $tbl) {
+                    if (($tbl['type'] ?? '') !== 'BASE TABLE') {
+                        continue;
+                    }
+                    $tName = (string)$tbl['name'];
+                    $quoted = Database::quoteIdentifier($database) . '.' . Database::quoteIdentifier($tName);
+                    $hasRow = $pdo->query("SELECT 1 FROM {$quoted} LIMIT 1")->fetchColumn();
+                    if ($hasRow === false) {
+                        $pdo->exec("DROP TABLE {$quoted}");
+                        $dropped[] = $tName;
+                    }
+                }
+            } finally {
+                $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
+            }
+            $count = count($dropped);
+            jsonResponse([
+                'ok' => true,
+                'dropped' => $dropped,
+                'count' => $count,
+                'message' => $count > 0 ? "Dropped {$count} empty table(s)." : 'No 0-row tables found.',
+            ]);
+
         case 'rename_table':
             $database = (string)($input['db'] ?? '');
             $table = (string)($input['table'] ?? '');

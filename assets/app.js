@@ -623,6 +623,7 @@
     async function renderDatabaseOverview() {
         await loadTables(state.currentDb);
         const tables = state.tablesCache[state.currentDb] || [];
+        const emptyTables = tables.filter(t => t.type === 'BASE TABLE' && (Number(t.row_count) || 0) === 0);
         renderSidebar();
 
         mainContent.innerHTML = `
@@ -633,9 +634,16 @@
                             <h2 class="font-semibold text-base">Tables in <span class="text-indigo-600 dark:text-indigo-400">${esc(state.currentDb)}</span></h2>
                             <p class="text-xs text-slate-400 mt-0.5">${tables.length} object(s)</p>
                         </div>
-                        <button type="button" id="createTableBtn" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
-                            + Create Table
-                        </button>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            ${emptyTables.length > 0 ? `
+                                <button type="button" id="dropEmptyTablesBtn" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition">
+                                    Delete 0-Row Tables (${emptyTables.length})
+                                </button>
+                            ` : ''}
+                            <button type="button" id="createTableBtn" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition">
+                                + Create Table
+                            </button>
+                        </div>
                     </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-sm text-left">
@@ -678,6 +686,19 @@
         `;
 
         document.getElementById('createTableBtn').addEventListener('click', showCreateTableModal);
+        document.getElementById('dropEmptyTablesBtn')?.addEventListener('click', () => {
+            const previewNames = emptyTables.slice(0, 8).map(t => t.name).join(', ') + (emptyTables.length > 8 ? `, +${emptyTables.length - 8} more` : '');
+            confirmAction(
+                'Delete 0-Row Tables',
+                `Permanently drop all empty tables in "${state.currentDb}"? Detected: ${previewNames}. (Each table is verified to have 0 rows before dropping.)`,
+                async () => {
+                    const res = await apiPost('drop_empty_tables', { db: state.currentDb });
+                    toast(res.message || `Dropped ${res.count} empty table(s)`);
+                    await loadDatabasesQuietly();
+                    await renderDatabaseOverview();
+                }
+            );
+        });
         mainContent.querySelectorAll('[data-browse-tbl]').forEach(b => b.addEventListener('click', () => selectTable(state.currentDb, b.dataset.browseTbl, 'browse')));
         mainContent.querySelectorAll('[data-struct-tbl]').forEach(b => b.addEventListener('click', () => selectTable(state.currentDb, b.dataset.structTbl, 'structure')));
         mainContent.querySelectorAll('[data-trunc-tbl]').forEach(b => {
